@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laundry: catat pesanan</title>
+<style>
+:root{--ink:#1d2b33;--muted:#5b6b73;--line:#d3dcd8;--bg:#f2f5f3;--acc:#0f6b7a;--kilat:#b4400d}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 "Trebuchet MS",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+main{max-width:60rem;margin:0 auto;padding:1rem 1rem 3rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;border-bottom:3px solid var(--acc);margin-bottom:1rem}
+h1{font-size:1.4rem;margin:.5rem 0;color:var(--acc)} h2{font-size:1.1rem;margin:0 0 .6rem}
+section{background:#fff;border:1px solid var(--line);border-radius:6px;padding:1rem;margin-bottom:1rem}
+label{display:block;font-weight:600;margin:.5rem 0 .15rem}
+input,select,textarea,button{font:inherit;padding:.45rem .6rem;border:1px solid #8a98a0;border-radius:4px;max-width:100%}
+textarea{width:100%;min-height:4rem}
+button{background:var(--acc);border-color:var(--acc);color:#fff;cursor:pointer}
+button.ghost{background:#fff;color:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #e9b100;outline-offset:1px}
+.row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}
+.pesan{margin:.6rem 0 0;padding:.4rem .6rem;border-radius:4px;background:#eef3f1}
+.pesan.galat{background:#fde8e1;color:#8a2a05}
+.tabel{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:42rem}
+th,td{text-align:left;padding:.4rem;border-bottom:1px solid var(--line);vertical-align:top}
+.kilat{color:var(--kilat);font-weight:700}
+.saran{color:var(--muted);font-size:.9rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Laundry: catat pesanan</h1><button id="keluar" class="ghost" hidden>Keluar</button></header>
+
+<section id="masuk">
+  <h2>Masuk petugas</h2>
+  <label for="u">Nama pengguna</label><input id="u" autocomplete="username">
+  <label for="p">Kata sandi</label><input id="p" type="password" autocomplete="current-password">
+  <p><button id="btn-masuk">Masuk</button></p>
+  <p class="pesan galat" id="pesan-masuk" hidden></p>
+</section>
+
+<div id="app" hidden>
+  <p class="pesan" id="info" role="status" hidden></p>
+
+  <section>
+    <h2>Pelanggan baru</h2>
+    <div class="row">
+      <div><label for="pn">Nama</label><input id="pn"></div>
+      <div><label for="ph">Nomor HP (unik)</label><input id="ph" inputmode="numeric"></div>
+      <div><label for="pa">Alamat</label><input id="pa"></div>
+      <button id="simpan-pel">Simpan pelanggan</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Cari pelanggan dan riwayat</h2>
+    <div class="row"><div><label for="cari">Nama atau nomor HP</label><input id="cari"></div><button id="btn-cari">Cari</button></div>
+    <div id="hasil-cari"></div>
+    <div id="riwayat"></div>
+  </section>
+
+  <section>
+    <h2>Pesanan baru</h2>
+    <label for="sel-pel">Pelanggan</label><select id="sel-pel"></select>
+    <div class="row">
+      <div><label for="berat">Berat (kg)</label><input id="berat" type="number" step="0.1" min="0.1"></div>
+      <div><label for="paket">Paket</label><select id="paket"><option value="reguler">Reguler</option><option value="kilat">Kilat</option></select></div>
+    </div>
+    <label for="catatan">Catatan cucian</label><textarea id="catatan"></textarea>
+    <p><button id="btn-ai" class="ghost">Analisis catatan dengan AI</button></p>
+    <div class="row">
+      <div><label for="kat">Kategori (bisa diganti petugas)</label>
+        <select id="kat"><option value="biasa">Biasa</option><option value="noda">Noda</option><option value="rawan_luntur">Rawan luntur</option></select></div>
+    </div>
+    <p class="saran" id="saran"></p>
+    <p><button id="simpan-pes">Simpan pesanan</button></p>
+  </section>
+
+  <section>
+    <h2>Daftar kerja</h2>
+    <div class="tabel"><table>
+      <thead><tr><th>Pelanggan</th><th>Paket</th><th>Berat</th><th>Catatan dan saran</th><th>Kategori</th><th>Status</th></tr></thead>
+      <tbody id="kerja"></tbody>
+    </table></div>
+    <p id="kosong" class="saran" hidden>Belum ada pesanan yang perlu dikerjakan.</p>
+  </section>
+</div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const STATUS = ['diterima','dicuci','disetrika','siap','diambil','batal'];
+const KAT = {biasa:'Biasa', noda:'Noda', rawan_luntur:'Rawan luntur'};
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let saranAI = '';
+
+async function api(path, metode = 'GET', body) {
+  try {
+    const r = await fetch('api/' + path, {method: metode, headers: {'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined});
+    return {ok: r.ok, status: r.status, data: await r.json().catch(() => ({}))};
+  } catch (e) { return {ok:false, status:0, data:{error:'Server tidak terjangkau'}}; }
+}
+function info(teks, galat) { const e = $('info'); e.textContent = teks; e.className = 'pesan' + (galat ? ' galat' : ''); e.hidden = false; }
+
+function tampil(login) {
+  $('masuk').hidden = login; $('app').hidden = !login; $('keluar').hidden = !login;
+  if (login) { muatPelanggan(); muatKerja(); }
+}
+async function cekLogin() { const r = await api('login.php'); tampil(!!r.data.login); }
+
+$('btn-masuk').onclick = async () => {
+  const r = await api('login.php', 'POST', {username: $('u').value, password: $('p').value});
+  if (r.ok) { $('p').value = ''; $('pesan-masuk').hidden = true; tampil(true); }
+  else { $('pesan-masuk').textContent = r.data.error || 'Gagal masuk'; $('pesan-masuk').hidden = false; }
+};
+$('keluar').onclick = async () => { await api('login.php', 'DELETE'); tampil(false); };
+
+$('simpan-pel').onclick = async () => {
+  const r = await api('pelanggan.php', 'POST', {nama: $('pn').value, no_hp: $('ph').value, alamat: $('pa').value});
+  if (r.ok) { info('Pelanggan tersimpan.'); ['pn','ph','pa'].forEach(i => $(i).value = ''); muatPelanggan(); }
+  else info(r.data.error || 'Gagal menyimpan pelanggan', true);
+};
+
+async function muatPelanggan() {
+  const r = await api('pelanggan.php');
+  $('sel-pel').innerHTML = (r.data || []).map(p => `<option value="${p.id}">${esc(p.nama)} (${esc(p.no_hp)})</option>`).join('');
+}
+$('btn-cari').onclick = async () => {
+  const r = await api('pelanggan.php?cari=' + encodeURIComponent($('cari').value));
+  $('riwayat').innerHTML = '';
+  $('hasil-cari').innerHTML = (r.data.length ? r.data : []).map(p =>
+    `<p>${esc(p.nama)}, ${esc(p.no_hp)}, ${esc(p.alamat)} <button class="ghost" data-id="${p.id}">Riwayat</button></p>`).join('') || '<p class="saran">Tidak ditemukan.</p>';
+  $('hasil-cari').querySelectorAll('button').forEach(b => b.onclick = () => riwayat(b.dataset.id));
+};
+async function riwayat(id) {
+  const r = await api('pelanggan.php?id=' + id);
+  const rows = (r.data.riwayat || []).map(x => `<tr><td>${esc(x.dibuat_pada)}</td><td>${esc(x.paket)}</td><td>${esc(x.status)}</td></tr>`).join('');
+  $('riwayat').innerHTML = `<h2>Riwayat ${esc(r.data.nama)}</h2>` + (rows ? `<table><tr><th>Tanggal</th><th>Paket</th><th>Status</th></tr>${rows}</table>` : '<p class="saran">Belum pernah memesan.</p>');
+}
+
+$('btn-ai').onclick = async () => {
+  $('btn-ai').disabled = true; $('saran').textContent = 'AI sedang membaca catatan...';
+  const r = await api('analisis.php', 'POST', {catatan: $('catatan').value});
+  $('btn-ai').disabled = false;
+  if (r.ok) { $('kat').value = r.data.kategori; saranAI = r.data.saran; $('saran').textContent = 'Saran AI: ' + saranAI + ' Periksa dan ganti kategori jika perlu.'; }
+  else { saranAI = ''; $('saran').textContent = (r.data.error || 'AI gagal.') + ' Pesanan tetap bisa disimpan.'; }
+};
+
+$('simpan-pes').onclick = async () => {
+  const r = await api('pesanan.php', 'POST', {pelanggan_id: +$('sel-pel').value, berat: $('berat').value, paket: $('paket').value,
+    catatan: $('catatan').value, kategori: $('kat').value, saran_ai: saranAI});
+  if (r.ok) { info('Pesanan tersimpan.'); $('berat').value = ''; $('catatan').value = ''; $('saran').textContent = ''; saranAI = ''; $('kat').value = 'biasa'; muatKerja(); }
+  else info(r.data.error || 'Gagal menyimpan pesanan', true);
+};
+
+async function muatKerja() {
+  const r = await api('pesanan.php');
+  const daftar = Array.isArray(r.data) ? r.data : [];
+  $('kosong').hidden = daftar.length > 0;
+  $('kerja').innerHTML = daftar.map(p => `<tr>
+    <td>${esc(p.nama)}<br><span class="saran">${esc(p.no_hp)}</span></td>
+    <td class="${p.paket === 'kilat' ? 'kilat' : ''}">${esc(p.paket)}</td>
+    <td>${esc(p.berat)} kg</td>
+    <td>${esc(p.catatan)}<br><span class="saran">${esc(p.saran_ai)}</span></td>
+    <td><select data-id="${p.id}" data-f="kategori" aria-label="Kategori">${Object.entries(KAT).map(([k,v]) => `<option value="${k}" ${k===p.kategori?'selected':''}>${v}</option>`).join('')}</select></td>
+    <td><select data-id="${p.id}" data-f="status" aria-label="Status">${STATUS.map(s => `<option ${s===p.status?'selected':''}>${s}</option>`).join('')}</select></td></tr>`).join('');
+  $('kerja').querySelectorAll('select').forEach(s => s.onchange = async () => {
+    const r2 = await api('pesanan.php?id=' + s.dataset.id, 'PUT', {[s.dataset.f]: s.value});
+    if (!r2.ok) info(r2.data.error || 'Gagal mengubah', true);
+    muatKerja();
+  });
+}
+cekLogin();
+</script>
+</body>
+</html>
