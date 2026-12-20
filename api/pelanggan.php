@@ -31,7 +31,7 @@ if ($metode === 'POST') {
     $alamat = trim($d['alamat'] ?? '');
 
     if ($nama === '' || $alamat === '') respon(422, ['error' => 'Nama dan alamat wajib diisi']);
-    if (!preg_match('/^[0-9]{9,15}$/', $hp)) respon(422, ['error' => 'Nomor HP harus 9-15 angka']);
+    if (!preg_match('/^[0-9]{10,15}$/', $hp)) respon(422, ['error' => 'Nomor HP harus 10-15 angka']);
 
     try {
         $s = $pdo->prepare('INSERT INTO pelanggan (nama, no_hp, alamat) VALUES (?, ?, ?)');
